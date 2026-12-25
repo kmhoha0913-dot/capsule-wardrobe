@@ -575,7 +575,8 @@
    상수 & 기본 유틸
    ========================================================= */
 const DB_BASE = 'https://daily-english-d2143-default-rtdb.firebaseio.com/sync/';
-const LS = { state:'cw_state_v1', sync:'cw_sync_code', board:'cw_board_v1', last:'cw_last_sync' };
+const DEFAULT_SYNC_CODE = 'wardrobe_mh';
+const LS = { state:'cw_state_v1', sync:'cw_sync_code', off:'cw_sync_off', board:'cw_board_v1', last:'cw_last_sync' };
 
 const CATS = [
   { id:'outer',  label:'아우터' },
@@ -1069,7 +1070,7 @@ function applySyncCode(raw){
   if(!newCode){ setSyncMsg('동기화 코드를 입력해 주세요.', true); return; }
   if(newCode === syncCode){ syncNow(); return; }
   syncGen++;
-  syncCode = newCode; lsSet(LS.sync, newCode);
+  syncCode = newCode; lsSet(LS.sync, newCode); lsDel(LS.off);
   updateUrlSyncParam(newCode);
   pushSeq++; pullSeq++; pushInFlight = 0; pushQueued = false; syncDirty = false;
   clearTimeout(pushTimer);
@@ -1079,7 +1080,7 @@ function applySyncCode(raw){
   pullServer({ fromUser:true });
 }
 function clearSyncCode(){
-  syncGen++; syncCode = ''; lsDel(LS.sync); updateUrlSyncParam('');
+  syncGen++; syncCode = ''; lsDel(LS.sync); lsSet(LS.off, '1'); updateUrlSyncParam('');
   pushSeq++; pullSeq++; pushInFlight = 0; pushQueued = false; syncDirty = false;
   clearTimeout(pushTimer);
   setSyncStatus('off');
@@ -1101,8 +1102,9 @@ function initSync(){
     const sp = new URL(location.href).searchParams;
     if(sp.has('sync')) urlCode = normalizeSyncCode(sp.get('sync'));
   } catch(e){}
-  if(urlCode) lsSet(LS.sync, urlCode);
+  if(urlCode){ lsSet(LS.sync, urlCode); lsDel(LS.off); }
   syncCode = normalizeSyncCode(lsGet(LS.sync));
+  if(!syncCode && lsGet(LS.off) !== '1') syncCode = DEFAULT_SYNC_CODE;
   if(syncCode) lsSet(LS.sync, syncCode);
   const l = Number(lsGet(LS.last) || 0); if(l) lastSyncAt = l;
   updateSyncChip();

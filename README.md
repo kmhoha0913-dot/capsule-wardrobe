@@ -35,7 +35,7 @@ GitHub Pages 정적 사이트 + Firebase Realtime Database 기기 간 동기화�
 - 카테고리별 개수 바 차트, 자주 입는 TOP 5, 30일 이상 안 입은 옷(비우기 후보), 이번 달 착장 기록
 
 ### 5. 동기화 · 백업 (상단 ☁️ 버튼)
-- URL의 `?sync=코드` 자동 인식 → localStorage 저장. 기본 코드 `wardrobe_mh`
+- URL의 `?sync=코드` 자동 인식 → localStorage 저장. 기본 코드 `wardrobe_mh` (처음 방문하면 ?sync 없이도 자동 연결, `연동 해제`를 누르면 기기에 기억)
 - Firebase RTDB `https://daily-english-d2143-default-rtdb.firebaseio.com/sync/{room}.json` (하루 영어 `mh298`와 분리된 room)
 - 변경 시 700ms 디바운스 자동 업로드, 창 포커스/복귀 시 자동 pull, `updatedAt` 최신본 비교
 - JSON 백업 내보내기/가져오기, 샘플 비우기, 전체 비우기(2단계 확인)
