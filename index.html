@@ -284,8 +284,9 @@
   .mini-tile img{width:100%; height:100%; object-fit:cover; display:block;}
   .mini-tile i{position:absolute; inset:0; display:block;}
   .mini-tile.empty{flex:.45; border:1px dashed var(--line); background:transparent;}
-  .outfit-actions{display:flex; gap:6px; align-items:center;}
+  .outfit-actions{display:flex; gap:6px; align-items:center; flex-wrap:wrap;}
   .outfit-actions .btn{flex:1;}
+  .outfit-actions .outfit-lookbook-btn{flex:1 1 100%;}
   .outfit-actions .icon-btn{width:36px; height:36px;}
   .outfit-confirm{display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--danger); flex-wrap:wrap;}
 
@@ -383,6 +384,8 @@
   /* ---------- FAB & toast ---------- */
   .fab{position:fixed; right:16px; bottom:calc(18px + env(safe-area-inset-bottom)); width:54px; height:54px; border-radius:50%; border:0; background:var(--accent); color:var(--accent-ink); font-size:26px; font-weight:300; line-height:1; display:none; place-items:center; box-shadow:0 10px 24px rgba(47,62,52,.35); z-index:40; cursor:pointer; padding:0;}
   .toast{position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translate(-50%,16px); background:#242622; color:#F4F2EC; padding:11px 16px; border-radius:999px; font-size:12.5px; font-weight:600; display:flex; align-items:center; gap:10px; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; z-index:95; max-width:calc(100vw - 28px); box-shadow:0 10px 30px rgba(0,0,0,.25); white-space:nowrap;}
+  .toast.wrap{white-space:normal; border-radius:18px; line-height:1.45; text-align:left; width:max-content; max-width:calc(100vw - 32px);}
+  .toast.wrap span{white-space:normal;}
   .toast.show{opacity:1; transform:translate(-50%,0); pointer-events:auto;}
   .modal-open .toast{top:calc(14px + env(safe-area-inset-top)); bottom:auto; transform:translate(-50%,-8px);}
   .modal-open .toast.show{transform:translate(-50%,0);}
@@ -502,6 +505,7 @@
         <div class="board-actions">
           <button type="button" class="btn btn-ghost" id="shuffleBtn">🎲 나머지 조합 추천</button>
           <div class="board-actions-row">
+            <button type="button" class="btn btn-ghost" id="lookbookBoardBtn" title="이 코디를 룩북 카드 이미지로 저장해 착샷 요청에 보내기">📸 착샷 카드</button>
             <button type="button" class="btn btn-soft" id="saveOutfitBtn">＋ 코디 저장</button>
             <button type="button" class="btn btn-primary" id="wearBoardBtn">오늘 입기</button>
           </div>
@@ -896,8 +900,10 @@ function showToast(msg, actionLabel, actionFn){
   } else {
     b.hidden = true; b.onclick = null;
   }
+  const longMsg = String(msg || '').length > 24;
+  t.classList.toggle('wrap', longMsg);
   t.classList.add('show');
-  toastTimer = setTimeout(hideToast, actionLabel ? 5200 : 2600);
+  toastTimer = setTimeout(hideToast, actionLabel ? 5200 : (longMsg ? 3600 : 2600));
 }
 function hideToast(){ const t = $('#toast'); if(t) t.classList.remove('show'); }
 
@@ -2027,7 +2033,8 @@ function outfitCardHtml(o){
     ? '<div class="outfit-confirm"><span>이 코디를 삭제할까요?</span><div class="confirm-btns"><button type="button" class="btn btn-danger btn-sm" data-oact="delete-yes">삭제</button><button type="button" class="btn btn-ghost btn-sm" data-oact="delete-no">취소</button></div></div>'
     : '<div class="outfit-actions"><button type="button" class="btn btn-primary btn-sm" data-oact="wear">오늘 입기</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-oact="load">보드에 불러오기</button>' +
-      '<button type="button" class="icon-btn" data-oact="delete" aria-label="코디 삭제" title="코디 삭제">' + ICON.trash + '</button></div>';
+      '<button type="button" class="icon-btn" data-oact="delete" aria-label="코디 삭제" title="코디 삭제">' + ICON.trash + '</button>' +
+      '<button type="button" class="btn btn-soft btn-sm outfit-lookbook-btn" data-oact="lookbook" title="이 코디를 룩북 카드 이미지로 저장해 착샷 요청에 보내기">📸 착샷 카드</button></div>';
   return '<article class="outfit-card" data-id="' + o.id + '">' +
     '<div class="outfit-headrow"><div style="min-width:0">' +
       '<div class="outfit-name">' + esc(o.name) + '</div>' +
@@ -2164,6 +2171,432 @@ function saveOutfitDraft(){
   });
   commitChange(); closeModal(); renderOutfits();
   showToast("'" + name + "' 코디를 저장했어요");
+}
+
+/* =========================================================
+   착샷 카드 (1080×1350 룩북 PNG → 채팅으로 AI 착샷 요청)
+   ========================================================= */
+const LB_SANS = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
+const LB_SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Hoefler Text", Georgia, "AppleMyungjo", "Nanum Myeongjo", "Noto Serif CJK KR", serif';
+const LB_C = { bg:'#F7F5F0', ink:'#1F1F1D', muted:'#6E6A63', faint:'#A29D94', line:'#E2DDD3', accent:'#2F3E34', accentInk:'#F3F1EA', accentSoft:'#E7ECE6' };
+function lbFont(serif, px, weight){
+  /* 캔버스에서 700+ 굵기는 굵은 자체가 없는 시스템 폰트에서 대체 글꼴로 떨어질 수 있어 600 상한(애플 폰트는 600=Semibold) */
+  const w = Math.min(weight || 600, 600);
+  return w + ' ' + px + 'px ' + (serif ? LB_SERIF : LB_SANS);
+}
+function lbFitLabel(id){ const f = FITS.find(function(x){ return x.id === id; }); return f ? f.label : ''; }
+
+function lbRRPath(ctx, x, y, w, h, r){
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+function lbTrackedWidth(ctx, text, spacing){
+  const chars = Array.from(String(text || ''));
+  let w = 0;
+  for(let i = 0; i < chars.length; i++){ w += ctx.measureText(chars[i]).width; if(i < chars.length - 1) w += spacing; }
+  return w;
+}
+function lbTracked(ctx, text, x, y, spacing){
+  const chars = Array.from(String(text || ''));
+  let cx = x;
+  for(let i = 0; i < chars.length; i++){ ctx.fillText(chars[i], cx, y); cx += ctx.measureText(chars[i]).width + spacing; }
+  return cx - x - spacing;
+}
+function lbEllipsis(ctx, text, maxW){
+  text = String(text === null || text === undefined ? '' : text);
+  if(ctx.measureText(text).width <= maxW) return text;
+  const chars = Array.from(text);
+  while(chars.length && ctx.measureText(chars.join('') + '…').width > maxW) chars.pop();
+  return chars.join('') + '…';
+}
+function lbWrapLines(ctx, text, maxW){
+  const out = []; let cur = '';
+  const chars = Array.from(String(text || ''));
+  for(let i = 0; i < chars.length; i++){
+    const ch = chars[i];
+    if(ch === '\n'){ out.push(cur); cur = ''; continue; }
+    const t = cur + ch;
+    if(cur && ctx.measureText(t).width > maxW){ out.push(cur); cur = ch; } else cur = t;
+  }
+  if(cur || !out.length) out.push(cur);
+  return out;
+}
+function lbFitLines(ctx, text, maxW, maxLines){
+  let lines = lbWrapLines(ctx, text, maxW);
+  if(lines.length > maxLines){
+    lines = lines.slice(0, maxLines);
+    let last = lines[maxLines - 1];
+    while(last.length && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+    lines[maxLines - 1] = last + '…';
+  }
+  return lines;
+}
+
+/* 카테고리 벡터 아이콘 (24×24 좌표계, 앱 ICON과 같은 모양) */
+function lbIcon(ctx, kind, cx, cy, size, color){
+  const s = size / 24;
+  ctx.save();
+  ctx.translate(cx - size / 2, cy - size / 2);
+  ctx.scale(s, s);
+  ctx.strokeStyle = color; ctx.fillStyle = color;
+  ctx.lineWidth = 1.55; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if(kind === 'outer'){
+    ctx.moveTo(9, 3.5); ctx.lineTo(4.5, 5.5); ctx.lineTo(2.8, 10.5); ctx.lineTo(6.5, 11.5);
+    ctx.lineTo(6.5, 20.5); ctx.lineTo(17.5, 20.5); ctx.lineTo(17.5, 11.5); ctx.lineTo(21.2, 10.5); ctx.lineTo(19.5, 5.5); ctx.lineTo(15, 3.5);
+    ctx.moveTo(9, 3.5); ctx.bezierCurveTo(9.4, 5.2, 10.5, 6.3, 12, 6.3); ctx.bezierCurveTo(13.5, 6.3, 14.6, 5.2, 15, 3.5);
+    ctx.moveTo(12, 6.3); ctx.lineTo(12, 20.5);
+    ctx.moveTo(9.5, 12.5); ctx.lineTo(14.5, 12.5);
+  } else if(kind === 'top'){
+    ctx.moveTo(8.2, 3.5); ctx.lineTo(4, 6); ctx.lineTo(5.6, 9.6); ctx.lineTo(8, 8.6);
+    ctx.lineTo(8, 20.5); ctx.lineTo(16, 20.5); ctx.lineTo(16, 8.6); ctx.lineTo(18.4, 9.6); ctx.lineTo(20, 6); ctx.lineTo(15.8, 3.5);
+    ctx.arc(12, 3.5, 3.8, 0, Math.PI, false);
+    ctx.closePath();
+  } else if(kind === 'bottom'){
+    ctx.moveTo(7, 3.5); ctx.lineTo(17, 3.5); ctx.lineTo(18.2, 20.5); ctx.lineTo(14.3, 20.5);
+    ctx.lineTo(12, 10.3); ctx.lineTo(9.7, 20.5); ctx.lineTo(5.8, 20.5); ctx.closePath();
+    ctx.moveTo(7.2, 6.8); ctx.lineTo(16.8, 6.8);
+  } else if(kind === 'shoes'){
+    ctx.moveTo(2.5, 17.5); ctx.lineTo(21.5, 17.5); ctx.lineTo(21.5, 19.7); ctx.lineTo(2.5, 19.7); ctx.closePath();
+    ctx.moveTo(3, 17.5); ctx.bezierCurveTo(3, 15.5, 3.7, 13.8, 5.4, 13.1); ctx.lineTo(9, 11.5); ctx.lineTo(11, 7.3); ctx.lineTo(14, 10.7);
+    ctx.bezierCurveTo(16.7, 11.6, 19.2, 12.9, 21.2, 15.3); ctx.lineTo(21.2, 17.5);
+    ctx.moveTo(11, 11.2); ctx.lineTo(12.8, 13.1);
+    ctx.moveTo(8.5, 12.7); ctx.lineTo(9.9, 14.1);
+  } else {
+    ctx.moveTo(4.8, 8.5); ctx.lineTo(19.2, 8.5); ctx.lineTo(20.3, 20); ctx.lineTo(3.7, 20); ctx.closePath();
+    ctx.moveTo(8.6, 8.5); ctx.lineTo(8.6, 6.2);
+    ctx.arc(12, 6.2, 3.4, Math.PI, Math.PI * 2, false);
+    ctx.lineTo(15.4, 8.5);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function lbPillDims(ctx, text, dots){
+  ctx.font = lbFont(false, 22, 700);
+  const tw = text ? ctx.measureText(text).width : 0;
+  const dotR = 12, dotStep = 15;
+  const dotsW = (dots && dots.length) ? (dotR * 2 + (dots.length - 1) * dotStep + (text ? 12 : 0)) : 0;
+  return { w: 40 + dotsW + tw };
+}
+function lbDrawPill(ctx, x, y, h, text, opt){
+  opt = opt || {};
+  const dim = lbPillDims(ctx, text, opt.dots);
+  ctx.save();
+  lbRRPath(ctx, x, y, dim.w, h, h / 2);
+  ctx.fillStyle = opt.dark ? LB_C.accent : (opt.bg || LB_C.accentSoft);
+  ctx.fill();
+  let cx = x + 20;
+  if(opt.dots && opt.dots.length){
+    const cy = y + h / 2, dotR = 12, dotStep = 15;
+    for(let i = 0; i < opt.dots.length; i++){
+      ctx.beginPath(); ctx.arc(cx + dotR + i * dotStep, cy, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = opt.dots[i] || '#D8D4CB'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = opt.dark ? LB_C.accent : (opt.bg || LB_C.accentSoft); ctx.stroke();
+    }
+    cx += dotR * 2 + (opt.dots.length - 1) * dotStep + (text ? 12 : 0);
+  }
+  if(text){
+    ctx.font = lbFont(false, 22, 700);
+    ctx.fillStyle = opt.dark ? LB_C.accentInk : (opt.color || LB_C.accent);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, y + h / 2 + 1);
+  }
+  ctx.restore();
+  return dim.w;
+}
+function lbTileTag(ctx, x, y, label, kind){
+  ctx.save();
+  ctx.font = lbFont(false, 19, 800);
+  const tw = lbTrackedWidth(ctx, label, 1) + 2;
+  const padX = 15, h = 36, w = tw + padX * 2;
+  lbRRPath(ctx, x + 18, y + 18, w, h, h / 2);
+  ctx.fillStyle = kind === 'soft' ? 'rgba(255,255,255,.84)' : 'rgba(250,249,246,.94)';
+  ctx.fill();
+  ctx.fillStyle = kind === 'soft' ? LB_C.muted : LB_C.ink;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  lbTracked(ctx, label, x + 18 + padX, y + 18 + h / 2 + 1, 1);
+  ctx.restore();
+}
+
+function lbTileRect(grid, slot){
+  const g = grid;
+  const leftW = (g.w - g.gap) * 1.04 / 2.04;
+  const rightW = g.w - g.gap - leftW;
+  const rowH = (g.h - g.gap * 2) / 3;
+  const rx = g.x + leftW + g.gap;
+  if(slot === 'outer') return { x: g.x, y: g.y, w: leftW, h: rowH * 2 + g.gap };
+  if(slot === 'top') return { x: rx, y: g.y, w: rightW, h: rowH };
+  if(slot === 'bottom') return { x: rx, y: g.y + rowH + g.gap, w: rightW, h: rowH };
+  if(slot === 'shoes') return { x: g.x, y: g.y + (rowH + g.gap) * 2, w: leftW, h: rowH };
+  return { x: rx, y: g.y + (rowH + g.gap) * 2, w: rightW, h: rowH };
+}
+function lbDrawTile(ctx, r, slot, it, photo, pos){
+  const meta = SLOT_META[slot];
+  const rad = 30, pad = 22, x = r.x, y = r.y, w = r.w, h = r.h;
+  if(!it){
+    lbRRPath(ctx, x + 2, y + 2, w - 4, h - 4, rad - 2);
+    ctx.fillStyle = 'rgba(255,255,255,.42)'; ctx.fill();
+    ctx.save();
+    ctx.setLineDash([12, 10]); ctx.lineWidth = 3; ctx.strokeStyle = '#DBD5CA'; ctx.stroke();
+    ctx.restore();
+    lbTileTag(ctx, x, y, meta.label, 'soft');
+    ctx.font = lbFont(false, 22, 700); ctx.fillStyle = LB_C.faint;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('비어 있음', x + w / 2, y + h / 2 + 6);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    return;
+  }
+  ctx.save();
+  lbRRPath(ctx, x, y, w, h, rad); ctx.clip();
+  if(photo){
+    const iw = photo.naturalWidth || photo.width || 1, ih = photo.naturalHeight || photo.height || 1;
+    const sc = Math.max(w / iw, h / ih);
+    const sw = w / sc, sh = h / sc;
+    ctx.drawImage(photo, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+    const g = ctx.createLinearGradient(0, y + h * 0.40, 0, y + h);
+    g.addColorStop(0, 'rgba(17,19,17,0)'); g.addColorStop(1, 'rgba(17,19,17,.80)');
+    ctx.fillStyle = g; ctx.fillRect(x, y + h * 0.40, w, h * 0.60);
+    lbTileTag(ctx, x, y, meta.label, 'light');
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    let by = y + h - pad;
+    if(it.brand){
+      ctx.font = lbFont(false, 20, 700); ctx.fillStyle = 'rgba(255,255,255,.86)';
+      ctx.fillText(lbEllipsis(ctx, it.brand, w - pad * 2 - (pos ? 74 : 0)), x + pad, by);
+      by -= 32;
+    }
+    ctx.font = lbFont(false, 31, 800); ctx.fillStyle = '#FFFFFF';
+    const lines = lbFitLines(ctx, it.name, w - pad * 2 - (pos ? 74 : 0), 2);
+    for(let i = lines.length - 1; i >= 0; i--){ ctx.fillText(lines[i], x + pad, by); by -= 38; }
+    if(pos){
+      ctx.font = lbFont(false, 21, 800); ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.textAlign = 'right'; ctx.fillText(pos, x + w - pad, y + h - pad); ctx.textAlign = 'left';
+    }
+  } else {
+    ctx.fillStyle = placeholderBg(it.colorHex); ctx.fillRect(x, y, w, h);
+    lbIcon(ctx, slot, x + w / 2, y + h * 0.42, Math.min(150, Math.min(w, h) * 0.46), placeholderInk(it.colorHex));
+    lbTileTag(ctx, x, y, meta.label, 'soft');
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    const subParts = [];
+    if(it.brand) subParts.push(it.brand);
+    const fitL = lbFitLabel(it.fit); if(fitL) subParts.push(fitL);
+    if(it.colorName) subParts.push(it.colorName);
+    let by = y + h - pad;
+    ctx.font = lbFont(false, 21, 600); ctx.fillStyle = LB_C.muted;
+    ctx.fillText(lbEllipsis(ctx, subParts.join(' · '), w - pad * 2), x + pad, by);
+    by -= 30;
+    ctx.font = lbFont(false, 30, 800); ctx.fillStyle = LB_C.ink;
+    const lines = lbFitLines(ctx, it.name, w - pad * 2, 2);
+    for(let i = lines.length - 1; i >= 0; i--){ ctx.fillText(lines[i], x + pad, by); by -= 37; }
+  }
+  ctx.restore();
+}
+
+function drawLookbookCard(canvas, m, photos){
+  const W = 1080, H = 1350, M = 60;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = LB_C.bg; ctx.fillRect(0, 0, W, H);
+
+  ctx.font = lbFont(false, 20, 800); ctx.fillStyle = LB_C.faint;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  lbTracked(ctx, 'CAPSULE WARDROBE — LOOKBOOK', M, 54, 4);
+
+  let ts = 60;
+  ctx.font = lbFont(true, ts, 700);
+  while(ts > 40 && ctx.measureText(m.title).width > W - M * 2){ ts -= 2; ctx.font = lbFont(true, ts, 700); }
+  ctx.fillStyle = LB_C.ink;
+  ctx.fillText(lbEllipsis(ctx, m.title, W - M * 2), M, 94);
+  const titleBottom = 94 + Math.round(ts * 1.2);
+
+  const filled = SLOT_IDS.map(function(s){ return m.items[s]; }).filter(Boolean);
+  const tags = [];
+  if(m.temp && TEMP_MAP[m.temp]) tags.push({ text: TEMP_MAP[m.temp].label + ' · ' + TEMP_MAP[m.temp].sub });
+  if(m.tpo && TPO_MAP[m.tpo]) tags.push({ text: 'TPO · ' + TPO_MAP[m.tpo].label });
+  if(m.seasons && m.seasons.length) tags.push({ text: '계절 · ' + m.seasons.map(function(s){ return SEASON_MAP[s] ? SEASON_MAP[s].label : s; }).join('·') });
+  const harmony = analyzeHarmony(filled);
+  if(harmony) tags.push({ text: harmony.label, dots: harmony.dots, dark: true });
+
+  let tx = M, ty = titleBottom + 24, lastY = ty;
+  const pillH = 46;
+  tags.forEach(function(tg){
+    const dim = lbPillDims(ctx, tg.text, tg.dots);
+    if(tx > M && tx + dim.w > W - M){ tx = M; ty += pillH + 10; }
+    lbDrawPill(ctx, tx, ty, pillH, tg.text, { dots: tg.dots, dark: !!tg.dark });
+    tx += dim.w + 12;
+    lastY = ty;
+  });
+  const collageTop = (tags.length ? lastY + pillH : titleBottom) + 26;
+  const grid = { x: M, y: collageTop, w: W - M * 2, h: 1100 - collageTop, gap: 20 };
+  SLOT_IDS.forEach(function(slot){
+    lbDrawTile(ctx, lbTileRect(grid, slot), slot, m.items[slot], photos[slot], m.pos[slot] || '');
+  });
+
+  ctx.fillStyle = LB_C.line; ctx.fillRect(M, 1128, W - M * 2, 2);
+
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.font = lbFont(false, 27, 800); ctx.fillStyle = LB_C.ink;
+  ctx.fillText(lbEllipsis(ctx, filled.map(function(it){ return it.name; }).join(' · '), 660), M, 1152);
+  const catLabels = SLOT_IDS.filter(function(s){ return m.items[s]; }).map(function(s){ return SLOT_META[s].label; });
+  ctx.font = lbFont(false, 21, 700); ctx.fillStyle = LB_C.muted;
+  ctx.fillText(lbEllipsis(ctx, catLabels.join(' · ') + '  ·  ' + filled.length + '벌', 660), M, 1196);
+
+  const now = new Date();
+  const dstr = now.getFullYear() + '. ' + (now.getMonth() + 1) + '. ' + now.getDate() + ' (' + WD[now.getDay()] + ')';
+  ctx.textAlign = 'right';
+  ctx.font = lbFont(true, 27, 600); ctx.fillStyle = LB_C.ink;
+  ctx.fillText(dstr, W - M, 1152);
+  ctx.font = lbFont(false, 16, 800); ctx.fillStyle = LB_C.faint;
+  const bw = lbTrackedWidth(ctx, 'CAPSULE WARDROBE', 3.5);
+  ctx.textBaseline = 'alphabetic';
+  lbTracked(ctx, 'CAPSULE WARDROBE', W - M - bw, 1224, 3.5);
+
+  ctx.textAlign = 'center';
+  ctx.font = lbFont(false, 20, 600); ctx.fillStyle = '#8E897F';
+  ctx.fillText('전신 사진과 함께 띵호에게 보내면 AI 착샷이 완성돼요', W / 2, 1280);
+  ctx.textAlign = 'left';
+  return canvas;
+}
+
+function lookbookModelFromBoard(){
+  const items = {}, pos = {};
+  SLOT_IDS.forEach(function(slot){
+    const it = board.slots[slot] ? findItem(board.slots[slot]) : null;
+    items[slot] = (it && it.status === 'ok') ? it : null;
+    if(items[slot]){
+      const list = slotCandidates(slot);
+      const idx = list.findIndex(function(x){ return x.id === it.id; });
+      pos[slot] = list.length > 1 ? (idx + 1) + '/' + list.length : '';
+    } else pos[slot] = '';
+  });
+  const filled = SLOT_IDS.map(function(s){ return items[s]; }).filter(Boolean);
+  const seasons = [];
+  filled.forEach(function(it){ (it.seasons || []).forEach(function(s){ if(seasons.indexOf(s) < 0) seasons.push(s); }); });
+  return { title: '오늘의 코디 룩북', name: '오늘의 코디 룩북', items: items, pos: pos, temp: board.temp, tpo: board.tpo, seasons: seasons, memo: '' };
+}
+function lookbookModelFromOutfit(o){
+  const items = {};
+  SLOT_IDS.forEach(function(slot){
+    const it = o.slots[slot] ? findItem(o.slots[slot]) : null;
+    items[slot] = it || null;
+  });
+  return { title: o.name, name: o.name, items: items, pos: {}, temp: '', tpo: '', seasons: (o.seasons || []).slice(), memo: o.memo || '' };
+}
+function lookbookSummaryText(m){
+  const filled = SLOT_IDS.map(function(s){ return m.items[s]; }).filter(Boolean);
+  const lines = ['📸 ' + m.name + ' · 착샷 카드'];
+  const tags = [];
+  if(m.temp && TEMP_MAP[m.temp]) tags.push('기온 ' + TEMP_MAP[m.temp].label + '(' + TEMP_MAP[m.temp].sub + ')');
+  if(m.tpo && TPO_MAP[m.tpo]) tags.push('TPO ' + TPO_MAP[m.tpo].label);
+  if(m.seasons && m.seasons.length) tags.push('계절 ' + m.seasons.map(function(s){ return SEASON_MAP[s] ? SEASON_MAP[s].label : s; }).join('·'));
+  const h = analyzeHarmony(filled);
+  if(h) tags.push('컬러 ' + h.label);
+  if(tags.length) lines.push(tags.join(' / '));
+  if(m.memo) lines.push('메모: ' + m.memo);
+  SLOT_IDS.forEach(function(slot){
+    const it = m.items[slot]; if(!it) return;
+    const bits = [];
+    if(it.brand) bits.push(it.brand);
+    if(it.colorName) bits.push(it.colorName);
+    lines.push('· ' + SLOT_META[slot].label + ': ' + it.name + (bits.length ? ' (' + bits.join(', ') + ')' : ''));
+  });
+  lines.push('전신 사진과 함께 띵호에게 보내면 AI 착샷으로 만들어 드려요!');
+  return lines.join('\n');
+}
+
+let lookbookBusy = false;
+function lbLoadPhoto(src){
+  return new Promise(function(resolve){
+    if(!src){ resolve(null); return; }
+    let done = false;
+    const img = new Image();
+    const timer = setTimeout(function(){ if(!done){ done = true; resolve(null); } }, 2500);
+    img.onload = function(){ if(!done){ done = true; clearTimeout(timer); resolve(img); } };
+    img.onerror = function(){ if(!done){ done = true; clearTimeout(timer); resolve(null); } };
+    img.src = src;
+  });
+}
+function lbMakeBlob(model){
+  return new Promise(function(resolve, reject){
+    Promise.all(SLOT_IDS.map(function(slot){
+      const it = model.items[slot];
+      return (it && it.photo) ? lbLoadPhoto(it.photo) : Promise.resolve(null);
+    })).then(function(arr){
+      const photos = {};
+      SLOT_IDS.forEach(function(slot, i){ photos[slot] = arr[i]; });
+      const canvas = document.createElement('canvas');
+      drawLookbookCard(canvas, model, photos);
+      if(canvas.toBlob){
+        canvas.toBlob(function(blob){ if(blob) resolve(blob); else reject(new Error('toBlob failed')); }, 'image/png');
+      } else {
+        try {
+          const parts = canvas.toDataURL('image/png').split(',');
+          const bin = atob(parts[1]);
+          const u8 = new Uint8Array(bin.length);
+          for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          resolve(new Blob([u8], { type: 'image/png' }));
+        } catch(e){ reject(e); }
+      }
+    }).catch(reject);
+  });
+}
+function lbCopyText(text, announce){
+  const fail = function(){ if(announce) showToast('코디 요약을 복사하지 못했어요'); };
+  try {
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ if(announce) showToast('코디 요약을 복사했어요'); }, fail);
+      return;
+    }
+  } catch(e){}
+  fail();
+}
+function lbDownloadBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ try { if(a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(url); } catch(e){} }, 4000);
+}
+function exportLookbook(model){
+  const filled = SLOT_IDS.map(function(s){ return model.items[s]; }).filter(Boolean);
+  if(!filled.length){ showToast('보드에 담긴 옷이 없어요. 옷을 먼저 골라 주세요.'); return; }
+  if(lookbookBusy) return;
+  lookbookBusy = true;
+  const d = new Date();
+  const filename = 'outfit-lookbook-' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '.png';
+  const summary = lookbookSummaryText(model);
+  const p = lbMakeBlob(model).then(function(blob){
+    const file = new File([blob], filename, { type: 'image/png' });
+    const download = function(){
+      try { lbDownloadBlob(blob, filename); } catch(e){}
+      lbCopyText(summary, false);
+      showToast('착샷 카드를 저장했어요! 전신 사진과 함께 띵호에게 보내보세요', '요약 복사', function(){ lbCopyText(summary, true); });
+    };
+    let canShareFiles = false;
+    try {
+      canShareFiles = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
+    } catch(e){ canShareFiles = false; }
+    if(canShareFiles){
+      return navigator.share({ files: [file], title: model.name + ' 착샷 카드', text: summary }).then(function(){
+        showToast('착샷 카드를 공유했어요! 전신 사진과 함께 띵호에게 보내보세요');
+      }).catch(function(err){
+        if(err && err.name === 'AbortError'){ showToast('공유를 취소했어요'); return; }
+        download();
+      });
+    }
+    download();
+  });
+  p.catch(function(){
+    showToast('착샷 카드를 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }).then(function(){ lookbookBusy = false; });
 }
 
 /* =========================================================
@@ -2603,6 +3036,7 @@ function bindEvents(){
       }
       else if(a === 'load') loadOutfitToBoard(o);
       else if(a === 'wear') wearOutfit(o.id);
+      else if(a === 'lookbook') exportLookbook(lookbookModelFromOutfit(o));
     }
   });
   /* collage touch: swipe & tap */
@@ -2631,6 +3065,7 @@ function bindEvents(){
   collage.addEventListener('touchmove', function(){ lastTouchAt = Date.now(); }, { passive:true });
 
   $('#shuffleBtn').addEventListener('click', shuffleUnlocked);
+  $('#lookbookBoardBtn').addEventListener('click', function(){ exportLookbook(lookbookModelFromBoard()); });
   $('#saveOutfitBtn').addEventListener('click', openOutfitSaveModal);
   $('#wearBoardBtn').addEventListener('click', wearBoard);
 
@@ -2674,7 +3109,8 @@ window.CW = {
   get ui(){ return ui; },
   renderAll: renderAll,
   setTab: setTab,
-  analyzeHarmony: analyzeHarmony
+  analyzeHarmony: analyzeHarmony,
+  lookbook: { fromBoard: lookbookModelFromBoard, fromOutfit: lookbookModelFromOutfit, summary: lookbookSummaryText }
 };
 
 boot();

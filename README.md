@@ -30,6 +30,12 @@ GitHub Pages 정적 사이트 + Firebase Realtime Database 기기 간 동기화�
 - 코디 저장(이름·계절·메모), `오늘 입기`(착용 횟수 +1 + 날짜별 OOTD 착장 로그)
 - OOTD 미니 캘린더 + 날짜별 상세 + 최근 타임라인
 
+### 3-1. 📸 착샷 카드 (룩북 PNG 내보내기)
+- 코디 탭 액션 영역과 **저장된 코디 카드** 각각에 `📸 착샷 카드` 버튼
+- 클릭 시 순수 HTML5 Canvas 2D로 **1080×1350(4:5) 룩북 PNG** 생성 (외부 CDN 없음): 제목·기온/TPO/계절 태그·컬러 조화 배지 + 색 도트, 아우터·상의·하의·신발·가방 5타일 콜라주(사진은 cover 크롭, 사진이 없으면 컬러칩 + 카테고리 벡터 아이콘 + 이름·브랜드·핏·색상), 하단 아이템 요약 줄과 날짜 스탬프
+- 모바일: `navigator.canShare({ files })` 가능하면 공유 시트(`navigator.share`)로 사진 + 코디 요약 텍스트 전달, 미지원 PC 등에서는 `outfit-lookbook-YYYYMMDD.png` 자동 다운로드 + 요약 텍스트 복사(토스트 `요약 복사` 버튼)
+- 서버·유료 API 없이, 내보낸 카드와 전신 사진을 채팅으로 띵호에게 보내면 AI 착샷 생성 요청에 사용
+
 ### 4. 통계 탭
 - 총 아이템 · 총 누적 착용 · 평균 CPW(가격÷착용 횟수, 가격 입력 + 착용 기록 있는 옷 기준)
 - 카테고리별 개수 바 차트, 자주 입는 TOP 5, 30일 이상 안 입은 옷(비우기 후보), 이번 달 착장 기록
@@ -44,3 +50,4 @@ GitHub Pages 정적 사이트 + Firebase Realtime Database 기기 간 동기화�
 ## 기술 메모
 - 단일 정적 `index.html` (외부 CDN 없음, 시스템 폰트)
 - 파일: `index.html`, `manifest.json`, `icon-180.png`, `icon-192.png`, `icon-512.png`
+- 착샷 카드 캔버스 폰트: 시스템 폰트 스택("Pretendard", "Apple SD Gothic Neo", "Noto Sans KR" / 세리프는 "Iowan Old Style", "AppleMyungjo" 등) — 외부 폰트 로딩 없음
